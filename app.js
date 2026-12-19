@@ -550,6 +550,26 @@
  });
 })();
 
+/* Electron-only launch configuration builder; does not start the game. */
+(()=>{
+ const section=document.getElementById('versions');
+ if(!section||!window.flyLauncherDesktop?.buildLaunchConfig)return;
+ const panel=document.createElement('div');panel.className='card';panel.style.marginTop='12px';
+ const title=document.createElement('h3');title.textContent='Подготовить конфигурацию запуска';
+ const desc=document.createElement('p');desc.textContent='Собирает JVM/game arguments из официальных version metadata и classpath. Сам Minecraft не запускается: Microsoft OAuth и проверка лицензии ещё не подключены.';
+ const button=document.createElement('button');button.className='btn';button.textContent='Сформировать launch-config.json';
+ const status=document.createElement('p');status.className='notice';status.setAttribute('role','status');status.textContent='Сначала скачай client.jar, Java Runtime и подготовь библиотеки.';
+ panel.append(title,desc,button,status);section.append(panel);
+ button.addEventListener('click',async()=>{
+  button.disabled=true;status.textContent='Формирую аргументы запуска…';
+  try{
+   const r=await window.flyLauncherDesktop.buildLaunchConfig();
+   status.textContent='Конфигурация для '+r.version+' создана. Main class: '+r.mainClass+' · JVM args: '+r.jvmArgumentCount+' · game args: '+r.gameArgumentCount+'. Путь: '+r.path+'. Игра не запускалась.';
+  }catch(e){status.textContent='Не удалось подготовить конфигурацию: '+(e?.message||'ошибка')}
+  finally{button.disabled=false}
+ });
+})();
+
 /* Electron-only native library preparation and classpath metadata. */
 (()=>{
  const section=document.getElementById('versions');
