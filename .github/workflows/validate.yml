@@ -27,6 +27,19 @@ jobs:
           test -s desktop/main.cjs
           test -s desktop/preload.cjs
           test -s icon.svg
-          grep -q 'manifest.webmanifest' index.html
-          grep -q 'app.js' index.html
-          grep -q 'sw.js' app.js
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const html = fs.readFileSync('index.html', 'utf8');
+          const app = fs.readFileSync('app.js', 'utf8');
+          const manifest = JSON.parse(fs.readFileSync('manifest.webmanifest', 'utf8'));
+          for (const file of ['manifest.webmanifest', 'icon.svg', 'app.js']) {
+            if (!fs.existsSync(file)) throw new Error('Missing file: ' + file);
+          }
+          if (!html.includes('manifest.webmanifest')) throw new Error('index.html does not link the PWA manifest');
+          if (!html.includes('icon.svg')) throw new Error('index.html does not link the app icon');
+          if (!app.includes('serviceWorker') || !app.includes('sw.js')) throw new Error('app.js does not register the service worker');
+          for (const icon of manifest.icons || []) {
+            if (!fs.existsSync(icon.src)) throw new Error('Missing manifest icon: ' + icon.src);
+          }
+          console.log('PWA metadata and icon references validated.');
+          NODE
