@@ -6,5 +6,6 @@ contextBridge.exposeInMainWorld('flyLauncherDesktop', Object.freeze({
   getMinecraftMetadataStatus: () => ipcRenderer.invoke('minecraft:metadata-status'),
   downloadLatestMinecraftClient: () => ipcRenderer.invoke('minecraft:download-latest-client'),
   downloadCoreDependencies: () => ipcRenderer.invoke('minecraft:download-core-dependencies'),
-  installJavaRuntime: () => ipcRenderer.invoke('minecraft:install-java-runtime')
+  installJavaRuntime: () => ipcRenderer.invoke('minecraft:install-java-runtime'),
+  prepareNativeLibraries: () => ipcRenderer.invoke('minecraft:prepare-native-libraries')
 }));
