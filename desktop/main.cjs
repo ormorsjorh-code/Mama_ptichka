@@ -81,6 +81,44 @@ function ruleAllows(rules) {
   return allowed;
 }
 
+async function extractNativeArchive(zipPath, destination) {
+  const yauzl = require('yauzl');
+  await fs.rm(destination, { recursive: true, force: true });
+  await fs.mkdir(destination, { recursive: true });
+  await new Promise((resolve, reject) => {
+    yauzl.open(zipPath, { lazyEntries: true, validateEntrySizes: true, strictFileNames: true }, (openError, zip) => {
+      if (openError) return reject(openError);
+      let count = 0;
+      const fail = error => { try { zip.close(); } catch {} reject(error); };
+      zip.on('error', fail);
+      zip.on('entry', entry => {
+        if (++count > 20000) return fail(new Error('В native-архиве слишком много записей.'));
+        const name = entry.fileName.replace(/\\/g, '/');
+        if (!name || name.startsWith('/') || /^[A-Za-z]:/.test(name) || name.split('/').includes('..')) return fail(new Error('Небезопасный путь в native-архиве.'));
+        const mode = (entry.externalFileAttributes >>> 16) & 0xffff;
+        if ((mode & 0o170000) === 0o120000) return fail(new Error('Символические ссылки в native-архиве запрещены.'));
+        if (name.startsWith('META-INF/') || name === 'META-INF') { zip.readEntry(); return; }
+        const output = path.resolve(destination, ...name.split('/'));
+        const rel = path.relative(destination, output);
+        if (rel.startsWith('..') || path.isAbsolute(rel)) return fail(new Error('Путь распаковки вышел за пределы каталога.'));
+        if (entry.fileName.endsWith('/')) {
+          fs.mkdir(output, { recursive: true }).then(() => zip.readEntry(), fail);
+          return;
+        }
+        zip.openReadStream(entry, (streamError, stream) => {
+          if (streamError) return fail(streamError);
+          fs.mkdir(path.dirname(output), { recursive: true })
+            .then(() => pipeline(stream, fsSync.createWriteStream(output, { flags: 'wx', mode: 0o600 })))
+            .then(() => zip.readEntry(), fail);
+        });
+      });
+      zip.on('end', () => { zip.close(); resolve(); });
+      zip.readEntry();
+    });
+  });
+  return destination;
+}
+
 function registerMetadataIpc() {
   ipcMain.handle('minecraft:cache-latest-metadata', async () => {
     const manifest = await fetchJson(MANIFEST_URL);
@@ -258,6 +296,59 @@ function registerMetadataIpc() {
     try { javaExists = (await fs.stat(javaPath)).isFile(); } catch {}
     return { gameVersion: id, component, majorVersion: major || null, osKey, downloaded, reused, linksCreated, linksReused, skippedLinks, javaPath, javaExists, complete: javaExists && skippedLinks === 0 };
   });
+
+
+
+
+  ipcMain.handle('minecraft:prepare-native-libraries', async () => {
+    const manifest = await fetchJson(MANIFEST_URL);
+    const id = manifest?.latest?.release;
+    const entry = manifest?.versions?.find(v => v.id === id && v.type === 'release');
+    if (!entry || !/^[A-Za-z0-9._-]{1,80}$/.test(id)) throw new Error('Не найдена стабильная версия Minecraft.');
+    const versionData = await fetchJson(entry.url, entry.sha1);
+    if (versionData.id !== id) throw new Error('ID версии не совпал.');
+    const osName = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'osx' : 'linux';
+    const arch = process.arch === 'ia32' ? '32' : '64';
+    const root = path.join(app.getPath('userData'), 'minecraft');
+    const nativeRoot = path.join(root, 'versions', id, 'natives');
+    const classpath = [];
+    const nativeArchives = [];
+    let downloaded = 0, reused = 0, extracted = 0;
+    for (const library of (versionData.libraries || [])) {
+      if (!ruleAllows(library.rules)) continue;
+      const downloads = library.downloads || {};
+      const artifact = downloads.artifact;
+      if (artifact) {
+        if (typeof artifact.path !== 'string' || artifact.path.startsWith('/') || artifact.path.split(/[\\/]/).includes('..')) throw new Error('Небезопасный путь библиотеки.');
+        const target = path.join(root, 'libraries', artifact.path);
+        const changed = await downloadVerified(artifact.url, target, artifact.sha1, artifact.size, LIBRARY_HOSTS);
+        if (changed) downloaded++; else reused++;
+        classpath.push(target);
+      }
+      const nativeKey = library.natives?.[osName];
+      if (!nativeKey) continue;
+      const classifier = nativeKey.replace(/\\$\\{arch\\}/g, arch);
+      const nativeArtifact = downloads.classifiers?.[classifier];
+      if (!nativeArtifact) continue;
+      if (typeof nativeArtifact.path !== 'string' || nativeArtifact.path.startsWith('/') || nativeArtifact.path.split(/[\\/]/).includes('..')) throw new Error('Небезопасный путь native-библиотеки.');
+      const target = path.join(root, 'libraries', nativeArtifact.path);
+      const changed = await downloadVerified(nativeArtifact.url, target, nativeArtifact.sha1, nativeArtifact.size, LIBRARY_HOSTS);
+      if (changed) downloaded++; else reused++;
+      nativeArchives.push({ target, name: path.basename(nativeArtifact.path, '.jar') });
+    }
+    for (const archive of nativeArchives) {
+      const destination = path.join(nativeRoot, archive.name);
+      await extractNativeArchive(archive.target, destination);
+      extracted++;
+    }
+    const clientJar = path.join(root, 'versions', id, id + '.jar');
+    const result = { id, downloaded, reused, nativeArchives: nativeArchives.length, extracted, classpathEntries: classpath.length, nativeDirectory: nativeRoot, classpathFile: path.join(root, 'versions', id, 'classpath.json') };
+    await fs.mkdir(path.dirname(result.classpathFile), { recursive: true });
+    await fs.writeFile(result.classpathFile + '.tmp', JSON.stringify({ version: id, clientJar, libraries: classpath, nativeDirectory: nativeRoot, preparedAt: new Date().toISOString() }, null, 2), { mode: 0o600 });
+    await fs.rename(result.classpathFile + '.tmp', result.classpathFile);
+    return result;
+  });
+
 
   ipcMain.handle('minecraft:metadata-status', async () => {
     const root = path.join(app.getPath('userData'), 'minecraft-metadata');
