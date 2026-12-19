@@ -331,3 +331,39 @@
  document.querySelector('#profile select[aria-label="Активный профиль"]')?.addEventListener('change',apply);
  apply();
 })();
+
+
+/* Portable local backup and restore for launcher preferences. */
+(()=> {
+ const KEY='flylauncher-demo-v1', HISTORY='flylauncher-download-history';
+ const section=document.getElementById('settings');if(!section)return;
+ const panel=document.createElement('div');panel.className='card';panel.style.marginTop='14px';
+ const title=document.createElement('h3');title.textContent='Резервная копия настроек';
+ const info=document.createElement('p');info.textContent='Экспортируй локальные профили, версии, переключатели, серверы и оформление в JSON. Пароли и Microsoft-токены не сохраняются.';
+ const actions=document.createElement('div');actions.className='actions';
+ const exportBtn=document.createElement('button');exportBtn.className='btn primary';exportBtn.textContent='Экспортировать настройки';
+ const importBtn=document.createElement('button');importBtn.className='btn';importBtn.textContent='Импортировать JSON';
+ const file=document.createElement('input');file.type='file';file.accept='application/json,.json';file.hidden=true;
+ const status=document.createElement('p');status.className='muted';status.setAttribute('aria-live','polite');
+ exportBtn.addEventListener('click',()=>{
+  const data={format:'flylauncher-local-backup',version:1,createdAt:new Date().toISOString(),settings:JSON.parse(localStorage.getItem(KEY)||'{}')};
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const href=URL.createObjectURL(blob),a=document.createElement('a');a.href=href;a.download='flylauncher-settings-backup.json';a.click();URL.revokeObjectURL(href);
+  status.textContent='Резервная копия подготовлена.';
+ });
+ importBtn.addEventListener('click',()=>file.click());
+ file.addEventListener('change',async()=>{
+  const chosen=file.files?.[0];if(!chosen)return;
+  try{
+   if(chosen.size>1024*1024)throw new Error('Файл больше 1 МБ.');
+   const data=JSON.parse(await chosen.text());
+   if(data.format!=='flylauncher-local-backup'||data.version!==1||!data.settings||typeof data.settings!=='object'||Array.isArray(data.settings))throw new Error('Неподдерживаемый формат резервной копии.');
+   if(!confirm('Заменить локальные настройки данными из резервной копии?'))return;
+   localStorage.setItem(KEY,JSON.stringify(data.settings));
+   status.textContent='Настройки восстановлены. Перезагрузи страницу, чтобы применить всё оформление и профили.';
+  }catch(e){status.textContent='Импорт не выполнен: '+e.message}
+  finally{file.value=''}
+ });
+ actions.append(exportBtn,importBtn);panel.append(title,info,actions,file,status);
+ section.append(panel);
+})();
