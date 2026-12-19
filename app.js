@@ -252,3 +252,36 @@
   finally{submit.disabled=false}
  });
 })();
+
+
+/* True per-profile preferences for launcher switches. */
+(()=> {
+ const KEY='flylauncher-demo-v1';
+ const read=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch{return {}}};
+ const write=s=>localStorage.setItem(KEY,JSON.stringify(s));
+ const state=read();
+ state.profileOptions=state.profileOptions||{};
+ const selector=()=>document.querySelector('#profile select[aria-label="Активный профиль"]');
+ const profile=()=>state.activeProfile||selector()?.value||'default';
+ const switches=Array.from(document.querySelectorAll('input[type="checkbox"]'));
+ const getOptions=()=>state.profileOptions[profile()]||{};
+ function apply(){
+  const opts=getOptions();
+  switches.forEach((el,i)=>{const k='switch_'+i;if(typeof opts[k]==='boolean')el.checked=opts[k]});
+  const note=document.getElementById('profile-options-status');
+  if(note)note.textContent='Настройки переключателей загружены для профиля: '+(selector()?.selectedOptions[0]?.textContent||'Основной');
+ }
+ switches.forEach((el,i)=>{
+  el.addEventListener('change',()=>{
+   const id=profile();state.profileOptions[id]=state.profileOptions[id]||{};
+   state.profileOptions[id]['switch_'+i]=el.checked;write(state);
+   if(typeof window.toast==='function')window.toast('Настройка сохранена в текущем профиле');
+  });
+ });
+ const sel=selector();
+ if(sel)sel.addEventListener('change',()=>{state.activeProfile=sel.value;write(state);apply()});
+ const status=document.createElement('p');status.id='profile-options-status';status.className='muted';
+ const manager=document.querySelector('#profile .card + .sectionhead + .card');
+ if(manager)manager.append(status);
+ apply();
+})();
