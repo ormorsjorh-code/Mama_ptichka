@@ -143,3 +143,51 @@
  card.after(panel,manager);
  render();
 })();
+
+
+/* Per-profile game-version presets. Selection is metadata only; no game files are downloaded. */
+(()=> {
+ const KEY='flylauncher-demo-v1';
+ const read=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch{return {}}};
+ const write=s=>localStorage.setItem(KEY,JSON.stringify(s));
+ const state=read();
+ const section=document.getElementById('versions');
+ const list=document.getElementById('versionlist');
+ if(!section||!list)return;
+ const versions=[
+  {id:'vanilla-1.21.11',label:'Vanilla · 1.21.11'},
+  {id:'optifine-1.21.4',label:'OptiFine · 1.21.4'},
+  {id:'flyvisuals-1.21.11',label:'FlyVisuals · 1.21.11'}
+ ];
+ const profileId=()=>state.activeProfile||'default';
+ state.versionByProfile=state.versionByProfile||{};
+ const active=()=>state.versionByProfile[profileId()]||'';
+ const status=document.createElement('div');
+ status.className='notice';
+ status.style.marginTop='12px';
+ status.setAttribute('aria-live','polite');
+ const render=()=>{
+  list.querySelectorAll('[data-version-select]').forEach(b=>b.remove());
+  list.querySelectorAll('.tag[data-version-active]').forEach(t=>t.remove());
+  const selected=active();
+  list.querySelectorAll('.item').forEach((row,index)=>{
+   const v=versions[index];if(!v)return;
+   const b=document.createElement('button');
+   b.className='btn'+(selected===v.id?' primary':'');
+   b.dataset.versionSelect='1';
+   b.textContent=selected===v.id?'Выбрана':'Выбрать';
+   b.addEventListener('click',()=>{
+    state.versionByProfile[profileId()]=v.id;write(state);render();
+    status.textContent='Для профиля выбрана конфигурация '+v.label+'. Игровые файлы не загружались.';
+   });
+   row.append(b);
+   if(selected===v.id){const tag=document.createElement('span');tag.className='tag';tag.dataset.versionActive='1';tag.textContent='АКТИВНА';row.append(tag)}
+  });
+  const current=versions.find(v=>v.id===selected);
+  status.textContent=current?'Активная конфигурация для текущего профиля: '+current.label+'.':'Для текущего профиля версия ещё не выбрана.';
+ };
+ section.append(status);
+ render();
+ const profileSelect=document.querySelector('#profile select[aria-label="Активный профиль"]');
+ profileSelect?.addEventListener('change',render);
+})();
