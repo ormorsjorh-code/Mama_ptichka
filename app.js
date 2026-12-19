@@ -392,3 +392,37 @@
  });
  panel.append(title,intro,list);section.append(panel);
 })();
+
+
+/* Real, read-only environment diagnostics for the current device/browser. */
+(()=> {
+ const section=document.getElementById('settings');if(!section)return;
+ const button=[...section.querySelectorAll('button')].find(b=>b.textContent.includes('Проверить систему'));
+ if(!button)return;
+ const panel=document.createElement('div');panel.className='card';panel.style.marginTop='14px';
+ const heading=document.createElement('h3');heading.textContent='Результаты проверки устройства';
+ const list=document.createElement('div');list.className='list';
+ const note=document.createElement('p');note.className='muted';note.setAttribute('aria-live','polite');note.textContent='Нажми «Проверить систему», чтобы проверить возможности браузера.';
+ panel.append(heading,list,note);button.after(panel);
+ const row=(name,value,ok)=>{
+  const item=document.createElement('div');item.className='item';
+  const label=document.createElement('div');label.className='grow';label.textContent=name;
+  const tag=document.createElement('span');tag.className='tag';tag.textContent=value;
+  if(!ok)tag.style.color='#f0c27b';
+  item.append(label,tag);list.append(item);
+ };
+ button.addEventListener('click',()=>{
+  list.replaceChildren();
+  const secure=window.isSecureContext;
+  row('Защищённый контекст',secure?'Доступен':'Нужен HTTPS',secure);
+  row('Локальное хранилище',(()=>{try{localStorage.setItem('__fly_test','1');localStorage.removeItem('__fly_test');return 'Работает'}catch{return 'Недоступно'}})(),true);
+  row('Web Crypto SHA-256',crypto?.subtle?.digest?'Доступен':'Недоступен',!!crypto?.subtle?.digest);
+  row('Service Worker','serviceWorker' in navigator?'Поддерживается':'Не поддерживается','serviceWorker' in navigator);
+  row('Установка PWA','BeforeInstallPrompt' in window?'Поддерживается браузером':'Зависит от браузера и условий',true);
+  row('Память устройства',navigator.deviceMemory?navigator.deviceMemory+' ГБ (оценка)':'Не сообщает',true);
+  row('Сеть',navigator.onLine?'Онлайн':'Офлайн',navigator.onLine);
+  row('Игровой запуск','Не подключён',false);
+  row('Microsoft OAuth','Не подключён',false);
+  note.textContent='Проверка завершена. Это диагностика браузера, не проверка Minecraft или игровых файлов.';
+ });
+})();
