@@ -9,10 +9,12 @@ const fsSync = require('node:fs');
 const MANIFEST_URL = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
 const META_HOST = 'piston-meta.mojang.com';
 const CLIENT_HOSTS = new Set(['piston-data.mojang.com', 'launcher.mojang.com']);
+const LIBRARY_HOSTS = new Set(['libraries.minecraft.net', 'repo.maven.apache.org', 'repo1.maven.org']);
+const ASSET_HOST = 'resources.download.minecraft.net';
 
 async function fetchJson(url, expectedSha1) {
   const parsed = new URL(url);
-  if (parsed.protocol !== 'https:' || parsed.hostname !== META_HOST) {
+  if (parsed.protocol !== 'https:' || ![META_HOST, 'launchermeta.mojang.com'].includes(parsed.hostname)) {
     throw new Error('Разрешён только официальный сервер метаданных Mojang.');
   }
   const response = await fetch(parsed, { signal: AbortSignal.timeout(20000), redirect: 'error' });
@@ -24,6 +26,57 @@ async function fetchJson(url, expectedSha1) {
     if (actual !== expectedSha1.toLowerCase()) throw new Error('SHA-1 метаданных не совпал.');
   }
   return JSON.parse(bytes.toString('utf8'));
+}
+
+
+async function downloadVerified(url, target, expectedSha1, expectedSize, allowedHosts) {
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'https:' || !allowedHosts.has(parsed.hostname)) throw new Error('Источник файла не входит в список разрешённых HTTPS-серверов.');
+  if (!/^[a-f0-9]{40}$/i.test(expectedSha1 || '') || !Number.isSafeInteger(expectedSize) || expectedSize < 0 || expectedSize > 512 * 1024 * 1024) {
+    throw new Error('Некорректные контрольные данные файла.');
+  }
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  try {
+    const stat = await fs.stat(target);
+    if (stat.size === expectedSize) {
+      const existing = crypto.createHash('sha1');
+      for await (const chunk of fsSync.createReadStream(target)) existing.update(chunk);
+      if (existing.digest('hex') === expectedSha1.toLowerCase()) return false;
+    }
+  } catch {}
+  const temp = target + '.download';
+  const response = await fetch(parsed, { signal: AbortSignal.timeout(180000), redirect: 'error' });
+  if (!response.ok || !response.body) throw new Error('HTTP ' + response.status + ' при загрузке файла.');
+  const hash = crypto.createHash('sha1');
+  let bytes = 0;
+  const verifier = new Transform({
+    transform(chunk, encoding, callback) {
+      bytes += chunk.length;
+      if (bytes > expectedSize) return callback(new Error('Размер файла превысил ожидаемый.'));
+      hash.update(chunk);
+      callback(null, chunk);
+    }
+  });
+  try {
+    await pipeline(response.body, verifier, fsSync.createWriteStream(temp, { mode: 0o600 }));
+    if (bytes !== expectedSize || hash.digest('hex') !== expectedSha1.toLowerCase()) throw new Error('Размер или SHA-1 файла не совпал.');
+    await fs.rename(temp, target);
+    return true;
+  } catch (error) {
+    await fs.rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+function ruleAllows(rules) {
+  if (!Array.isArray(rules) || !rules.length) return true;
+  let allowed = false;
+  for (const rule of rules) {
+    const os = rule.os?.name;
+    const current = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'osx' : 'linux';
+    if (!os || os === current) allowed = rule.action === 'allow';
+  }
+  return allowed;
 }
 
 function registerMetadataIpc() {
@@ -91,6 +144,53 @@ function registerMetadataIpc() {
       await fs.rm(temp, { force: true }).catch(() => {});
       throw error;
     }
+  });
+
+
+  ipcMain.handle('minecraft:download-core-dependencies', async () => {
+    const manifest = await fetchJson(MANIFEST_URL);
+    const id = manifest?.latest?.release;
+    const entry = manifest?.versions?.find(v => v.id === id && v.type === 'release');
+    if (!entry || !/^[A-Za-z0-9._-]{1,80}$/.test(id)) throw new Error('Не найдена последняя стабильная версия.');
+    const versionData = await fetchJson(entry.url, entry.sha1);
+    if (versionData.id !== id) throw new Error('ID версии не совпал.');
+    const root = path.join(app.getPath('userData'), 'minecraft');
+    const versionDir = path.join(root, 'versions', id);
+    const assetIndex = versionData.assetIndex;
+    if (!assetIndex?.url || !/^[A-Za-z0-9._-]{1,80}$/.test(assetIndex.id) || !/^[a-f0-9]{40}$/i.test(assetIndex.sha1 || '')) {
+      throw new Error('В метаданных отсутствует корректный индекс ресурсов.');
+    }
+    const indexUrl = new URL(assetIndex.url);
+    if (indexUrl.protocol !== 'https:' || ![META_HOST, 'launchermeta.mojang.com'].includes(indexUrl.hostname)) throw new Error('Недопустимый источник индекса ресурсов.');
+    const indexResponse = await fetch(indexUrl, { signal: AbortSignal.timeout(30000), redirect: 'error' });
+    if (!indexResponse.ok) throw new Error('Не удалось получить индекс ресурсов.');
+    const indexBytes = Buffer.from(await indexResponse.arrayBuffer());
+    if (indexBytes.length > 50 * 1024 * 1024 || crypto.createHash('sha1').update(indexBytes).digest('hex') !== assetIndex.sha1.toLowerCase()) throw new Error('Индекс ресурсов не прошёл проверку SHA-1.');
+    const index = JSON.parse(indexBytes.toString('utf8'));
+    const indexPath = path.join(root, 'assets', 'indexes', assetIndex.id + '.json');
+    await fs.mkdir(path.dirname(indexPath), { recursive: true });
+    await fs.writeFile(indexPath + '.tmp', indexBytes, { mode: 0o600 });
+    await fs.rename(indexPath + '.tmp', indexPath);
+    let assetsDownloaded = 0, assetsReused = 0, librariesDownloaded = 0, librariesReused = 0;
+    const objects = Object.values(index.objects || {});
+    if (objects.length > 30000) throw new Error('Слишком много объектов в индексе ресурсов.');
+    for (const object of objects) {
+      const hash = object.hash;
+      if (!/^[a-f0-9]{40}$/i.test(hash || '') || !Number.isSafeInteger(object.size) || object.size < 0) throw new Error('Некорректная запись ресурса.');
+      const target = path.join(root, 'assets', 'objects', hash.slice(0, 2), hash);
+      const changed = await downloadVerified('https://' + ASSET_HOST + '/' + hash.slice(0, 2) + '/' + hash, target, hash, object.size, new Set([ASSET_HOST]));
+      if (changed) assetsDownloaded++; else assetsReused++;
+    }
+    for (const library of (versionData.libraries || [])) {
+      if (!ruleAllows(library.rules) || library.natives) continue;
+      const artifact = library.downloads?.artifact;
+      if (!artifact) continue;
+      const relative = artifact.path;
+      if (typeof relative !== 'string' || relative.startsWith('/') || relative.split(/[\\/]/).includes('..')) throw new Error('Небезопасный путь библиотеки.');
+      const changed = await downloadVerified(artifact.url, path.join(root, 'libraries', relative), artifact.sha1, artifact.size, LIBRARY_HOSTS);
+      if (changed) librariesDownloaded++; else librariesReused++;
+    }
+    return { id, assetCount: objects.length, assetsDownloaded, assetsReused, librariesDownloaded, librariesReused, nativeLibrariesSkipped: (versionData.libraries || []).filter(x => x.natives && ruleAllows(x.rules)).length };
   });
 
   ipcMain.handle('minecraft:metadata-status', async () => {
