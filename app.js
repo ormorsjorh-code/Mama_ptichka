@@ -77,3 +77,69 @@
  }
  function notifyInstall(message){if(typeof window.toast==='function')window.toast(message)}
 })();
+
+/* Local launcher profiles: separate settings per profile, no account credentials. */
+(()=> {
+ const KEY='flylauncher-demo-v1';
+ const read=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch{return {}}};
+ const write=s=>localStorage.setItem(KEY,JSON.stringify(s));
+ const state=read();
+ state.profiles=Array.isArray(state.profiles)?state.profiles:[{id:'default',name:'Основной'}];
+ state.activeProfile=state.activeProfile||state.profiles[0].id;
+ const section=document.getElementById('profile');
+ if(!section)return;
+ const card=section.querySelector('.card');
+ if(!card)return;
+ const panel=document.createElement('div');
+ panel.className='sectionhead';
+ panel.innerHTML='<h2>Локальные профили</h2><span class="muted">Хранятся на этом устройстве</span>';
+ const manager=document.createElement('div');
+ manager.className='card';
+ manager.style.marginTop='12px';
+ const select=document.createElement('select');
+ select.className='search';
+ select.setAttribute('aria-label','Активный профиль');
+ const actions=document.createElement('div');
+ actions.className='actions';
+ const add=document.createElement('button');add.className='btn primary';add.textContent='＋ Создать профиль';
+ const rename=document.createElement('button');rename.className='btn';rename.textContent='Переименовать';
+ const remove=document.createElement('button');remove.className='btn';remove.textContent='Удалить';
+ const status=document.createElement('p');status.className='muted';status.textContent='Профили — локальные пресеты интерфейса. Они не являются аккаунтами Minecraft.';
+ function render(){
+  select.replaceChildren();
+  state.profiles.forEach(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.name;select.append(o)});
+  select.value=state.activeProfile;
+  remove.disabled=state.profiles.length<2;
+  rename.disabled=!state.profiles.length;
+  write(state);
+ }
+ select.addEventListener('change',()=>{
+  state.activeProfile=select.value;write(state);
+  status.textContent='Активный профиль: '+(state.profiles.find(p=>p.id===select.value)?.name||'');
+ });
+ add.addEventListener('click',()=>{
+  const name=prompt('Название нового профиля:');
+  if(!name?.trim())return;
+  if(state.profiles.some(p=>p.name.toLowerCase()===name.trim().toLowerCase())){status.textContent='Профиль с таким названием уже существует.';return}
+  const id='p-'+Date.now().toString(36);
+  state.profiles.push({id,name:name.trim()});state.activeProfile=id;render();
+  status.textContent='Профиль создан. Настройки приложения пока общие для всех профилей.';
+ });
+ rename.addEventListener('click',()=>{
+  const p=state.profiles.find(x=>x.id===state.activeProfile);if(!p)return;
+  const name=prompt('Новое название профиля:',p.name);
+  if(!name?.trim())return;
+  p.name=name.trim();render();status.textContent='Название профиля обновлено.';
+ });
+ remove.addEventListener('click',()=>{
+  if(state.profiles.length<2)return;
+  const p=state.profiles.find(x=>x.id===state.activeProfile);if(!p)return;
+  if(!confirm('Удалить профиль «'+p.name+'»?'))return;
+  state.profiles=state.profiles.filter(x=>x.id!==p.id);state.activeProfile=state.profiles[0].id;
+  render();status.textContent='Профиль удалён.';
+ });
+ actions.append(add,rename,remove);
+ manager.append(select,actions,status);
+ card.after(panel,manager);
+ render();
+})();
