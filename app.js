@@ -470,3 +470,40 @@
  load();
  const refresh=document.createElement('button');refresh.className='btn';refresh.textContent='Обновить список';refresh.addEventListener('click',load);panel.insertBefore(refresh,link);
 })();
+
+/* Electron-only cache for official Mojang version metadata. Does not download game binaries. */
+(()=>{
+ const section=document.getElementById('versions');
+ if(!section||!window.flyLauncherDesktop)return;
+ const panel=document.createElement('div');panel.className='card';panel.style.marginTop='12px';
+ const title=document.createElement('h3');title.textContent='Локальный каталог для Desktop';
+ const desc=document.createElement('p');desc.textContent='Сохраняет JSON-метаданные последнего релиза в папку данных приложения. Игровой JAR, библиотеки и Java здесь не скачиваются.';
+ const save=document.createElement('button');save.className='btn primary';save.textContent='Сохранить метаданные последнего релиза';
+ const status=document.createElement('p');status.className='notice';status.setAttribute('role','status');status.textContent='Проверяю локальный кэш…';
+ const list=document.createElement('div');list.className='list';
+ panel.append(title,desc,save,status,list);section.append(panel);
+ async function refresh(){
+  try{
+   const result=await window.flyLauncherDesktop.getMinecraftMetadataStatus();
+   list.replaceChildren();
+   if(!result.versions.length){status.textContent='Локальный кэш пока пуст.';return}
+   status.textContent='Сохранено метаданных версий: '+result.versions.length;
+   result.versions.forEach(v=>{
+    const row=document.createElement('div');row.className='item';
+    const name=document.createElement('b');name.textContent=v.id;
+    const detail=document.createElement('small');detail.textContent=(v.bytes/1024).toFixed(1)+' KB · '+new Date(v.modifiedAt).toLocaleString();
+    const info=document.createElement('div');info.className='grow';info.append(name,detail);row.append(info);list.append(row);
+   });
+  }catch(e){status.textContent='Не удалось прочитать кэш: '+e.message}
+ }
+ save.addEventListener('click',async()=>{
+  save.disabled=true;status.textContent='Получаю официальный манифест и сверяю SHA-1…';
+  try{
+   const result=await window.flyLauncherDesktop.cacheLatestMinecraftMetadata();
+   status.textContent='Метаданные релиза '+result.id+' сохранены в папку данных FlyLauncher.';
+   await refresh();
+  }catch(e){status.textContent='Ошибка сохранения: '+e.message}
+  finally{save.disabled=false}
+ });
+ refresh();
+})();
