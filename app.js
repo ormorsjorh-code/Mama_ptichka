@@ -528,3 +528,24 @@
   finally{button.disabled=false}
  });
 })();
+
+/* Electron-only verified Mojang asset and ordinary library downloader. */
+(()=>{
+ const section=document.getElementById('versions');
+ if(!section||!window.flyLauncherDesktop?.downloadCoreDependencies)return;
+ const panel=document.createElement('div');panel.className='card';panel.style.marginTop='12px';
+ const title=document.createElement('h3');title.textContent='Загрузить ресурсы и библиотеки';
+ const description=document.createElement('p');
+ description.textContent='Скачивает индекс и объекты ресурсов Mojang, а также обычные библиотеки для текущей ОС. Каждый файл проверяется по SHA-1 и размеру. Нативные библиотеки и Java Runtime пока пропускаются.';
+ const button=document.createElement('button');button.className='btn primary';button.textContent='Загрузить ресурсы и библиотеки';
+ const status=document.createElement('p');status.className='notice';status.setAttribute('role','status');status.textContent='Готово к загрузке (только Desktop-версия).';
+ panel.append(title,description,button,status);section.append(panel);
+ button.addEventListener('click',async()=>{
+  button.disabled=true;status.textContent='Загружаю файлы по манифесту Mojang. Это может занять время и место на диске…';
+  try{
+   const r=await window.flyLauncherDesktop.downloadCoreDependencies();
+   status.textContent='Minecraft '+r.id+': ресурсов '+r.assetCount+' (новых '+r.assetsDownloaded+', уже были '+r.assetsReused+'); библиотек новых '+r.librariesDownloaded+', уже были '+r.librariesReused+'. Пропущено нативных библиотек: '+r.nativeLibrariesSkipped+'.';
+  }catch(e){status.textContent='Загрузка остановлена: '+(e?.message||'ошибка')}
+  finally{button.disabled=false}
+ });
+})();
