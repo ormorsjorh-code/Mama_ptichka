@@ -426,3 +426,47 @@
   note.textContent='Проверка завершена. Это диагностика браузера, не проверка Minecraft или игровых файлов.';
  });
 })();
+
+
+/* Official Mojang Java version catalogue. Metadata only; game binaries remain distributed by Mojang. */
+(()=> {
+ const section=document.getElementById('versions');if(!section)return;
+ const panel=document.createElement('div');panel.className='card';panel.style.marginTop='14px';
+ const head=document.createElement('div');head.className='row';
+ const title=document.createElement('h3');title.textContent='Официальный каталог Minecraft Java';
+ const badge=document.createElement('span');badge.className='tag';badge.textContent='MOJANG META';
+ head.append(title,badge);
+ const explain=document.createElement('p');explain.textContent='Список версий загружается напрямую из официального манифеста Mojang. Здесь показываются метаданные, а не скачанные игровые файлы.';
+ const latest=document.createElement('div');latest.className='notice';latest.textContent='Загружаю официальный список версий…';
+ const list=document.createElement('div');list.className='list';list.style.marginTop='10px';
+ const link=document.createElement('a');link.href='https://www.minecraft.net/en-us/download';link.target='_blank';link.rel='noopener noreferrer';link.className='btn primary';link.textContent='Открыть официальный установщик Minecraft';
+ const source=document.createElement('p');source.className='muted';source.textContent='Источник: piston-meta.mojang.com · Только официальный установщик Minecraft выполняет установку и авторизацию.';
+ panel.append(head,explain,latest,list,link,source);section.append(panel);
+ const manifest='https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
+ const escapeText=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ async function load(){
+  try{
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+   let response;
+   try{response=await fetch(manifest,{cache:'no-store',signal:controller.signal})}finally{clearTimeout(timer)}
+   if(!response.ok)throw new Error('HTTP '+response.status);
+   const data=await response.json();
+   if(!Array.isArray(data.versions)||!data.latest)throw new Error('Некорректный манифест');
+   latest.textContent='Последний релиз: '+data.latest.release+' · Последний снапшот: '+data.latest.snapshot;
+   list.replaceChildren();
+   data.versions.filter(v=>v.type==='release').slice(0,12).forEach(v=>{
+    const row=document.createElement('div');row.className='item';
+    const info=document.createElement('div');info.className='grow';
+    const name=document.createElement('b');name.textContent=v.id;
+    const date=document.createElement('small');date.textContent='Релиз · '+new Date(v.releaseTime).toLocaleDateString();
+    const state=document.createElement('span');state.className='tag';state.textContent=v.id===data.latest.release?'ПОСЛЕДНИЙ':'RELEASE';
+    info.append(name,date);row.append(info,state);list.append(row);
+   });
+   source.textContent='Манифест обновлён: '+new Date().toLocaleString()+' · Источник: официальный сервер Mojang.';
+  }catch(error){
+   latest.textContent='Не удалось получить список версий ('+(error.name==='AbortError'?'тайм-аут':error.message)+'). Проверь интернет или открой официальный сайт.';
+  }
+ }
+ load();
+ const refresh=document.createElement('button');refresh.className='btn';refresh.textContent='Обновить список';refresh.addEventListener('click',load);panel.insertBefore(refresh,link);
+})();
