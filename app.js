@@ -507,3 +507,24 @@
  });
  refresh();
 })();
+
+/* Electron-only official Minecraft Java client JAR download with Mojang SHA-1 verification. */
+(()=>{
+ const section=document.getElementById('versions');
+ if(!section||!window.flyLauncherDesktop?.downloadLatestMinecraftClient)return;
+ const panel=document.createElement('div');panel.className='card';panel.style.marginTop='12px';
+ const title=document.createElement('h3');title.textContent='Загрузить клиент Minecraft Java';
+ const description=document.createElement('p');
+ description.textContent='Загружает клиентский JAR последнего стабильного релиза напрямую с CDN Mojang и проверяет размер и SHA-1 по официальному JSON. Это только один компонент игры: библиотеки, ресурсы, Java и авторизация пока не устанавливаются.';
+ const button=document.createElement('button');button.className='btn primary';button.textContent='Скачать официальный client.jar';
+ const status=document.createElement('p');status.className='notice';status.setAttribute('role','status');status.textContent='Готов к загрузке (только Desktop-версия).';
+ panel.append(title,description,button,status);section.append(panel);
+ button.addEventListener('click',async()=>{
+  button.disabled=true;status.textContent='Загружаю клиентский JAR с CDN Mojang и проверяю SHA-1…';
+  try{
+   const result=await window.flyLauncherDesktop.downloadLatestMinecraftClient();
+   status.textContent='Проверка успешна: Minecraft '+result.id+' · '+(result.bytes/1024/1024).toFixed(1)+' MB. Сохранено в данных приложения.';
+  }catch(error){status.textContent='Загрузка не завершена: '+(error?.message||'неизвестная ошибка')}
+  finally{button.disabled=false}
+ });
+})();
