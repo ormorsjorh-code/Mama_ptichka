@@ -327,7 +327,7 @@ function registerMetadataIpc() {
       }
       const nativeKey = library.natives?.[osName];
       if (!nativeKey) continue;
-      const classifier = nativeKey.replace(/\\$\\{arch\\}/g, arch);
+      const classifier = nativeKey.replaceAll('${arch}', arch);
       const nativeArtifact = downloads.classifiers?.[classifier];
       if (!nativeArtifact) continue;
       if (typeof nativeArtifact.path !== 'string' || nativeArtifact.path.startsWith('/') || nativeArtifact.path.split(/[\\/]/).includes('..')) throw new Error('Небезопасный путь native-библиотеки.');
