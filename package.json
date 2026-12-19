@@ -45,5 +45,8 @@
         "zip"
       ]
     }
+  },
+  "dependencies": {
+    "yauzl": "^3.2.0"
   }
 }
