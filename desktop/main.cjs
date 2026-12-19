@@ -367,8 +367,7 @@ function registerMetadataIpc() {
     const root = path.join(app.getPath('userData'), 'minecraft');
     const versionRoot = path.join(root, 'versions', id);
     const clientJar = path.join(versionRoot, id + '.jar');
-    const classpathPath = path.join(versionRoot, 'classpath.json');
-    const classpathData = JSON.parse(await fs.readFile(classpathPath, 'utf8'));
+    const classpathData = JSON.parse(await fs.readFile(path.join(versionRoot, 'classpath.json'), 'utf8'));
     if (classpathData.version !== id || !Array.isArray(classpathData.libraries)) throw new Error('Сначала подготовьте библиотеки для этой версии.');
     await fs.access(clientJar);
     const component = data.javaVersion?.component;
@@ -377,56 +376,9 @@ function registerMetadataIpc() {
     const javaPath = process.platform === 'win32' ? path.join(runtimeRoot, 'bin', 'java.exe') : process.platform === 'darwin' ? path.join(runtimeRoot, 'jre.bundle', 'Contents', 'Home', 'bin', 'java') : path.join(runtimeRoot, 'bin', 'java');
     await fs.access(javaPath);
     const cp = [clientJar, ...classpathData.libraries].join(path.delimiter);
-    const p = '
-    const root = path.join(app.getPath('userData'), 'minecraft-metadata');
-    try {
-      const entries = await fs.readdir(root, { withFileTypes: true });
-      const versions = [];
-      for (const entry of entries) {
-        if (!entry.isDirectory() || !/^[A-Za-z0-9._-]{1,80}$/.test(entry.name)) continue;
-        try {
-          const stat = await fs.stat(path.join(root, entry.name, 'version.json'));
-          versions.push({ id: entry.name, bytes: stat.size, modifiedAt: stat.mtime.toISOString() });
-        } catch {}
-      }
-      return { directory: root, versions };
-    } catch (error) {
-      if (error.code === 'ENOENT') return { directory: root, versions: [] };
-      throw error;
-    }
-  });
-}
-
-function createWindow() {
-  const win = new BrowserWindow({
-    width: 1440, height: 920, minWidth: 900, minHeight: 620,
-    backgroundColor: '#0c111b',
-    title: 'FlyLauncher Community',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true
-    }
-  });
-  win.loadFile(path.join(__dirname, '..', 'index.html'));
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://') || url.startsWith('http://')) shell.openExternal(url);
-    return { action: 'deny' };
-  });
-  win.webContents.on('will-navigate', (event, url) => {
-    if (!url.startsWith('file://')) event.preventDefault();
-  });
-}
-app.whenReady().then(() => {
-  registerMetadataIpc();
-  createWindow();
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
-});
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
- + '{';
-    const placeholders = {};
-    for (const [key,value] of Object.entries({auth_player_name:'Player',version_name:id,game_directory:root,assets_root:path.join(root,'assets'),assets_index_name:data.assetIndex?.id||'',auth_uuid:'',auth_access_token:'',clientid:'',auth_xuid:'',user_type:'legacy',version_type:'release',natives_directory:classpathData.nativeDirectory,launcher_name:'FlyLauncher Community',launcher_version:'0.2.0',classpath:cp,classpath_separator:path.delimiter,library_directory:path.join(root,'libraries'),resolution_width:'1280',resolution_height:'720'})) placeholders[p+key+'}']=value;
+    const dollarOpen = String.fromCharCode(36) + '{';
+    const values = {auth_player_name:'Player',version_name:id,game_directory:root,assets_root:path.join(root,'assets'),assets_index_name:data.assetIndex?.id||'',auth_uuid:'',auth_access_token:'',clientid:'',auth_xuid:'',user_type:'legacy',version_type:'release',natives_directory:classpathData.nativeDirectory,launcher_name:'FlyLauncher Community',launcher_version:'0.2.0',classpath:cp,classpath_separator:path.delimiter,library_directory:path.join(root,'libraries'),resolution_width:'1280',resolution_height:'720'};
+    const placeholders = Object.fromEntries(Object.entries(values).map(([key,value]) => [dollarOpen + key + '}', value]));
     const substitute = value => String(value).replace(/\$\{[^}]+\}/g, key => placeholders[key] ?? '');
     const resolveArgs = (items=[]) => items.flatMap(item => {
       if (typeof item === 'string') return [substitute(item)];
@@ -435,11 +387,11 @@ app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(
     });
     const jvm = resolveArgs(data.arguments?.jvm || []);
     const game = data.arguments?.game ? resolveArgs(data.arguments.game) : String(data.minecraftArguments || '').split(' ').filter(Boolean).map(substitute);
-    const config = { version:id, javaPath, mainClass:data.mainClass, jvmArguments:[...jvm,'-cp',cp,data.mainClass], gameArguments:game, workingDirectory:root, nativeDirectory:classpathData.nativeDirectory, readyForAuthenticatedLaunch:false, limitations:['Microsoft OAuth и проверка лицензии не реализованы.','Данные игрока и токен авторизации не заполнены.','Подготовка конфигурации не подтверждает успешный запуск.'] };
+    const config = {version:id,javaPath,mainClass:data.mainClass,jvmArguments:[...jvm,'-cp',cp,data.mainClass],gameArguments:game,workingDirectory:root,nativeDirectory:classpathData.nativeDirectory,readyForAuthenticatedLaunch:false,limitations:['Microsoft OAuth и проверка лицензии не реализованы.','Данные игрока и токен авторизации не заполнены.','Подготовка конфигурации не подтверждает успешный запуск.']};
     const output = path.join(versionRoot,'launch-config.json');
-    await fs.writeFile(output+'.tmp', JSON.stringify(config,null,2), {mode:0o600});
+    await fs.writeFile(output+'.tmp',JSON.stringify(config,null,2),{mode:0o600});
     await fs.rename(output+'.tmp',output);
-    return {version:id, mainClass:data.mainClass, jvmArgumentCount:config.jvmArguments.length, gameArgumentCount:game.length, path:output, ready:false};
+    return {version:id,mainClass:data.mainClass,jvmArgumentCount:config.jvmArguments.length,gameArgumentCount:game.length,path:output,ready:false};
   });
 
   ipcMain.handle('minecraft:metadata-status', async () => {
