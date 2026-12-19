@@ -70,13 +70,19 @@ async function downloadVerified(url, target, expectedSha1, expectedSize, allowed
   }
 }
 
-function ruleAllows(rules) {
+function ruleAllows(rules, features = {}) {
   if (!Array.isArray(rules) || !rules.length) return true;
+  const current = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'osx' : 'linux';
+  const arch = process.arch === 'ia32' ? 'x86' : process.arch === 'arm64' ? 'arm64' : 'x86_64';
+  const osVersion = require('node:os').release();
   let allowed = false;
   for (const rule of rules) {
-    const os = rule.os?.name;
-    const current = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'osx' : 'linux';
-    if (!os || os === current) allowed = rule.action === 'allow';
+    const os = rule.os || {};
+    if (os.name && os.name !== current) continue;
+    if (os.arch && os.arch !== arch) continue;
+    if (os.version) { try { if (!new RegExp(os.version).test(osVersion)) continue; } catch { continue; } }
+    if (rule.features && Object.entries(rule.features).some(([key, value]) => Boolean(features[key]) !== Boolean(value))) continue;
+    allowed = rule.action === 'allow';
   }
   return allowed;
 }
@@ -349,6 +355,92 @@ function registerMetadataIpc() {
     return result;
   });
 
+
+
+  ipcMain.handle('minecraft:build-launch-config', async () => {
+    const manifest = await fetchJson(MANIFEST_URL);
+    const id = manifest?.latest?.release;
+    const entry = manifest?.versions?.find(v => v.id === id && v.type === 'release');
+    if (!entry) throw new Error('Не найдена последняя стабильная версия.');
+    const data = await fetchJson(entry.url, entry.sha1);
+    if (data.id !== id) throw new Error('ID версии не совпал.');
+    const root = path.join(app.getPath('userData'), 'minecraft');
+    const versionRoot = path.join(root, 'versions', id);
+    const clientJar = path.join(versionRoot, id + '.jar');
+    const classpathPath = path.join(versionRoot, 'classpath.json');
+    const classpathData = JSON.parse(await fs.readFile(classpathPath, 'utf8'));
+    if (classpathData.version !== id || !Array.isArray(classpathData.libraries)) throw new Error('Сначала подготовьте библиотеки для этой версии.');
+    await fs.access(clientJar);
+    const component = data.javaVersion?.component;
+    const osKey = process.platform === 'win32' ? (process.arch === 'arm64' ? 'windows-arm64' : 'windows-x64') : process.platform === 'darwin' ? (process.arch === 'arm64' ? 'mac-os-arm64' : 'mac-os') : (process.arch === 'arm64' ? 'linux-arm64' : 'linux');
+    const runtimeRoot = path.join(root, 'runtime', component, osKey);
+    const javaPath = process.platform === 'win32' ? path.join(runtimeRoot, 'bin', 'java.exe') : process.platform === 'darwin' ? path.join(runtimeRoot, 'jre.bundle', 'Contents', 'Home', 'bin', 'java') : path.join(runtimeRoot, 'bin', 'java');
+    await fs.access(javaPath);
+    const cp = [clientJar, ...classpathData.libraries].join(path.delimiter);
+    const p = '
+    const root = path.join(app.getPath('userData'), 'minecraft-metadata');
+    try {
+      const entries = await fs.readdir(root, { withFileTypes: true });
+      const versions = [];
+      for (const entry of entries) {
+        if (!entry.isDirectory() || !/^[A-Za-z0-9._-]{1,80}$/.test(entry.name)) continue;
+        try {
+          const stat = await fs.stat(path.join(root, entry.name, 'version.json'));
+          versions.push({ id: entry.name, bytes: stat.size, modifiedAt: stat.mtime.toISOString() });
+        } catch {}
+      }
+      return { directory: root, versions };
+    } catch (error) {
+      if (error.code === 'ENOENT') return { directory: root, versions: [] };
+      throw error;
+    }
+  });
+}
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1440, height: 920, minWidth: 900, minHeight: 620,
+    backgroundColor: '#0c111b',
+    title: 'FlyLauncher Community',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+  win.loadFile(path.join(__dirname, '..', 'index.html'));
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://') || url.startsWith('http://')) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith('file://')) event.preventDefault();
+  });
+}
+app.whenReady().then(() => {
+  registerMetadataIpc();
+  createWindow();
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+ + '{';
+    const placeholders = {};
+    for (const [key,value] of Object.entries({auth_player_name:'Player',version_name:id,game_directory:root,assets_root:path.join(root,'assets'),assets_index_name:data.assetIndex?.id||'',auth_uuid:'',auth_access_token:'',clientid:'',auth_xuid:'',user_type:'legacy',version_type:'release',natives_directory:classpathData.nativeDirectory,launcher_name:'FlyLauncher Community',launcher_version:'0.2.0',classpath:cp,classpath_separator:path.delimiter,library_directory:path.join(root,'libraries'),resolution_width:'1280',resolution_height:'720'})) placeholders[p+key+'}']=value;
+    const substitute = value => String(value).replace(/\$\{[^}]+\}/g, key => placeholders[key] ?? '');
+    const resolveArgs = (items=[]) => items.flatMap(item => {
+      if (typeof item === 'string') return [substitute(item)];
+      if (!item || !ruleAllows(item.rules, {})) return [];
+      return Array.isArray(item.value) ? item.value.map(substitute) : [substitute(item.value)];
+    });
+    const jvm = resolveArgs(data.arguments?.jvm || []);
+    const game = data.arguments?.game ? resolveArgs(data.arguments.game) : String(data.minecraftArguments || '').split(' ').filter(Boolean).map(substitute);
+    const config = { version:id, javaPath, mainClass:data.mainClass, jvmArguments:[...jvm,'-cp',cp,data.mainClass], gameArguments:game, workingDirectory:root, nativeDirectory:classpathData.nativeDirectory, readyForAuthenticatedLaunch:false, limitations:['Microsoft OAuth и проверка лицензии не реализованы.','Данные игрока и токен авторизации не заполнены.','Подготовка конфигурации не подтверждает успешный запуск.'] };
+    const output = path.join(versionRoot,'launch-config.json');
+    await fs.writeFile(output+'.tmp', JSON.stringify(config,null,2), {mode:0o600});
+    await fs.rename(output+'.tmp',output);
+    return {version:id, mainClass:data.mainClass, jvmArgumentCount:config.jvmArguments.length, gameArgumentCount:game.length, path:output, ready:false};
+  });
 
   ipcMain.handle('minecraft:metadata-status', async () => {
     const root = path.join(app.getPath('userData'), 'minecraft-metadata');
