@@ -367,3 +367,28 @@
  actions.append(exportBtn,importBtn);panel.append(title,info,actions,file,status);
  section.append(panel);
 })();
+
+
+/* Client catalogue with explicit integration states; never imply unverified compatibility. */
+(()=> {
+ const section=document.getElementById('visuals');if(!section)return;
+ const panel=document.createElement('div');panel.className='card';panel.style.marginTop='14px';
+ const title=document.createElement('h3');title.textContent='Статусы интеграций';
+ const intro=document.createElement('p');intro.textContent='Статусы показывают готовность именно этого прототипа, а не поддержку со стороны разработчиков клиента.';
+ const items=[
+  ['FlyVisuals','Источник загрузки не подтверждён','ОЖИДАЕТ ОФИЦИАЛЬНЫЙ ИСТОЧНИК'],
+  ['Minecraft Java','Установка и запуск ещё не реализованы','НЕ РЕАЛИЗОВАНО'],
+  ['Microsoft Account','OAuth и безопасное хранение токенов не подключены','НЕ РЕАЛИЗОВАНО'],
+  ['Minecraft Bedrock','Совместимость не заявляется','НЕ ПОДТВЕРЖДЕНО']
+ ];
+ const list=document.createElement('div');list.className='list';
+ items.forEach(([name,description,state])=>{
+  const row=document.createElement('div');row.className='item';
+  const body=document.createElement('div');body.className='grow';
+  const heading=document.createElement('b');heading.textContent=name;
+  const detail=document.createElement('small');detail.textContent=description;
+  const tag=document.createElement('span');tag.className='tag';tag.textContent=state;
+  body.append(heading,detail);row.append(body,tag);list.append(row);
+ });
+ panel.append(title,intro,list);section.append(panel);
+})();
