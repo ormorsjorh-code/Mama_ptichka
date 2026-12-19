@@ -30,8 +30,7 @@
       "target": [
         "nsis",
         "zip"
-      ],
-      "icon": "icon.svg"
+      ]
     },
     "linux": {
       "target": [
