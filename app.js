@@ -285,3 +285,49 @@
  if(manager)manager.append(status);
  apply();
 })();
+
+
+/* Per-profile appearance controls: accent palette and contrast mode. */
+(()=> {
+ const KEY='flylauncher-demo-v1';
+ const read=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch{return {}}};
+ const write=s=>localStorage.setItem(KEY,JSON.stringify(s));
+ const state=read();state.appearance=state.appearance||{};
+ const profile=()=>state.activeProfile||'default';
+ const section=document.getElementById('settings');if(!section)return;
+ const panel=document.createElement('div');panel.className='card';panel.style.marginTop='14px';
+ const title=document.createElement('h3');title.textContent='Оформление текущего профиля';
+ const desc=document.createElement('p');desc.textContent='Цвет акцента и режим контраста сохраняются отдельно для каждого локального профиля.';
+ const row=document.createElement('div');row.className='list';
+ const accentLabel=document.createElement('label');accentLabel.className='muted';accentLabel.textContent='Цвет акцента';
+ const accent=document.createElement('input');accent.type='color';accent.value='#54b8ff';accent.style.width='100%';accent.style.height='44px';
+ accentLabel.append(accent);
+ const modeLabel=document.createElement('label');modeLabel.className='muted';modeLabel.textContent='Режим интерфейса';
+ const mode=document.createElement('select');mode.className='search';
+ [['dark','Тёмный'],['contrast','Повышенный контраст']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;mode.append(o)});
+ modeLabel.append(mode);
+ const reset=document.createElement('button');reset.className='btn';reset.textContent='Сбросить оформление';
+ const note=document.createElement('p');note.className='muted';note.setAttribute('aria-live','polite');
+ row.append(accentLabel,modeLabel,reset,note);panel.append(title,desc,row);
+ const diag=section.querySelector('.sectionhead:last-of-type');
+ if(diag)diag.before(panel);else section.append(panel);
+ function apply(){
+  const pref=state.appearance[profile()]||{accent:'#54b8ff',mode:'dark'};
+  accent.value=/^#[0-9a-f]{6}$/i.test(pref.accent)?pref.accent:'#54b8ff';
+  mode.value=pref.mode==='contrast'?'contrast':'dark';
+  document.documentElement.style.setProperty('--blue',accent.value);
+  document.body.classList.toggle('high-contrast',mode.value==='contrast');
+  note.textContent='Оформление загружено для профиля '+profile()+'.';
+ }
+ function save(){
+  state.appearance[profile()]={accent:accent.value,mode:mode.value};write(state);apply();
+  if(typeof window.toast==='function')window.toast('Оформление сохранено в текущем профиле');
+ }
+ accent.addEventListener('input',save);mode.addEventListener('change',save);
+ reset.addEventListener('click',()=>{delete state.appearance[profile()];write(state);apply();});
+ const style=document.createElement('style');
+ style.textContent='.high-contrast{--line:#8299b3!important;--text:#fff!important;--muted:#d2e0ef!important}.high-contrast .card,.high-contrast .side,.high-contrast .main{border-color:#8299b3}.high-contrast .nav{color:#e6f0fb}';
+ document.head.append(style);
+ document.querySelector('#profile select[aria-label="Активный профиль"]')?.addEventListener('change',apply);
+ apply();
+})();
