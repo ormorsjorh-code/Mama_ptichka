@@ -219,7 +219,7 @@ function registerMetadataIpc() {
     const root = path.join(app.getPath('userData'), 'minecraft', 'runtime', component, osKey);
     const files = Object.entries(runtimeManifest.files || {});
     if (!files.length || files.length > 5000) throw new Error('Неожиданное число файлов Java Runtime.');
-    let downloaded = 0, reused = 0, skippedLinks = 0;
+    let downloaded = 0, reused = 0, skippedLinks = 0, linksCreated = 0, linksReused = 0;
     for (const [relative, item] of files) {
       if (typeof relative !== 'string' || relative.startsWith('/') || relative.split(/[\\/]/).includes('..')) throw new Error('Небезопасный путь в runtime manifest.');
       const target = path.join(root, relative);
@@ -228,7 +228,19 @@ function registerMetadataIpc() {
         continue;
       }
       if (item.type === 'link') {
-        skippedLinks++;
+        if (process.platform === 'win32') { skippedLinks++; continue; }
+        if (typeof item.target !== 'string' || !item.target || path.isAbsolute(item.target)) throw new Error('Некорректная цель ссылки Java Runtime.');
+        const resolvedTarget = path.resolve(path.dirname(target), item.target);
+        const relativeTarget = path.relative(root, resolvedTarget);
+        if (relativeTarget.startsWith('..') || path.isAbsolute(relativeTarget)) throw new Error('Ссылка Java Runtime выходит за пределы каталога установки.');
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        try {
+          const current = await fs.readlink(target);
+          if (current === item.target) { linksReused++; continue; }
+          await fs.rm(target, { recursive: true, force: true });
+        } catch {}
+        await fs.symlink(item.target, target);
+        linksCreated++;
         continue;
       }
       const raw = item.downloads?.raw;
@@ -244,7 +256,7 @@ function registerMetadataIpc() {
         : path.join(root, 'bin', 'java');
     let javaExists = false;
     try { javaExists = (await fs.stat(javaPath)).isFile(); } catch {}
-    return { gameVersion: id, component, majorVersion: major || null, osKey, downloaded, reused, skippedLinks, javaPath, javaExists, complete: javaExists && skippedLinks === 0 };
+    return { gameVersion: id, component, majorVersion: major || null, osKey, downloaded, reused, linksCreated, linksReused, skippedLinks, javaPath, javaExists, complete: javaExists && skippedLinks === 0 };
   });
 
   ipcMain.handle('minecraft:metadata-status', async () => {
