@@ -244,6 +244,10 @@
    link.href=objectUrl;link.download=safeName;document.body.append(link);link.click();link.remove();
    setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);
    progress.value=100;status.textContent='SHA-256 совпал. Загрузка передана браузеру: '+safeName;
+   const history=JSON.parse(localStorage.getItem('flylauncher-download-history')||'[]');
+   history.unshift({name:safeName,url:parsed.href,sha256:actual,at:new Date().toISOString(),bytes:blob.size});
+   localStorage.setItem('flylauncher-download-history',JSON.stringify(history.slice(0,30)));
+   renderHistory();
   }catch(error){status.textContent='Не удалось скачать: '+(error?.message||'ошибка сети')+'. Возможны ограничения CORS или сервера.'}
   finally{submit.disabled=false}
  });
