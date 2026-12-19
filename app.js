@@ -556,7 +556,7 @@
  if(!section||!window.flyLauncherDesktop?.installJavaRuntime)return;
  const panel=document.createElement('div');panel.className='card';panel.style.marginTop='12px';
  const title=document.createElement('h3');title.textContent='Установить Java Runtime';
- const desc=document.createElement('p');desc.textContent='Определяет компонент Java из метаданных Minecraft, выбирает сборку для этой ОС и загружает файлы с проверкой SHA-1. Символические ссылки пока пропускаются; установка не означает, что запуск игры уже готов.';
+ const desc=document.createElement('p');desc.textContent='Определяет компонент Java из метаданных Minecraft, выбирает сборку для этой ОС и загружает файлы с проверкой SHA-1. На macOS/Linux создаются безопасные относительные символические ссылки; Windows пока их пропускает. Установка не означает, что запуск игры уже готов.';
  const button=document.createElement('button');button.className='btn primary';button.textContent='Установить Java для последнего релиза';
  const status=document.createElement('p');status.className='notice';status.setAttribute('role','status');status.textContent='Доступно только в Desktop-сборке.';
  panel.append(title,desc,button,status);section.append(panel);
@@ -564,7 +564,7 @@
   button.disabled=true;status.textContent='Получаю официальный runtime manifest и загружаю Java…';
   try{
    const r=await window.flyLauncherDesktop.installJavaRuntime();
-   status.textContent='Minecraft '+r.gameVersion+' · '+r.component+(r.majorVersion?' (Java '+r.majorVersion+')':'')+' · '+r.osKey+'. Файлов: новых '+r.downloaded+', уже были '+r.reused+'. Пропущено ссылок: '+r.skippedLinks+'. '+(r.complete?'Java executable найден.':'Runtime пока неполный; запуск не включён.');
+   status.textContent='Minecraft '+r.gameVersion+' · '+r.component+(r.majorVersion?' (Java '+r.majorVersion+')':'')+' · '+r.osKey+'. Файлов: новых '+r.downloaded+', уже были '+r.reused+'. Ссылок создано '+r.linksCreated+', повторно использовано '+r.linksReused+', пропущено '+r.skippedLinks+'. '+(r.complete?'Java executable найден.':'Runtime пока неполный; запуск не включён.');
   }catch(e){status.textContent='Установка Java не завершена: '+(e?.message||'ошибка')}
   finally{button.disabled=false}
  });
