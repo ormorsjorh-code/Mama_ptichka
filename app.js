@@ -55,3 +55,25 @@
  const footer=document.querySelector('.footer');
  if(footer){const note=document.createElement('div');note.textContent='Настройки и добавленные серверы хранятся только в локальном хранилище этого браузера.';note.style.marginTop='6px';footer.append(note)}
 })();
+/* Install prompt and offline support; requires HTTPS hosting (for example GitHub Pages). */
+(()=> {
+ let deferredPrompt=null;
+ const header=document.querySelector('.top');
+ if(header){
+  const install=document.createElement('button');
+  install.className='btn';install.textContent='Установить';install.hidden=true;
+  header.append(install);
+  window.addEventListener('beforeinstallprompt',event=>{
+   event.preventDefault();deferredPrompt=event;install.hidden=false;
+  });
+  install.addEventListener('click',async()=>{
+   if(!deferredPrompt){notifyInstall('Установка доступна через меню браузера: «Добавить на главный экран».');return}
+   deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;install.hidden=true;
+  });
+  window.addEventListener('appinstalled',()=>{install.hidden=true;notifyInstall('FlyLauncher добавлен на устройство')});
+ }
+ if('serviceWorker' in navigator && location.protocol==='https:'){
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+ }
+ function notifyInstall(message){if(typeof window.toast==='function')window.toast(message)}
+})();
