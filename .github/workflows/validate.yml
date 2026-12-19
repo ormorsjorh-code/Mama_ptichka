@@ -16,7 +16,7 @@ jobs:
         with:
           node-version: 22
       - name: Validate JavaScript
-        run: node --check app.js && node --check sw.js
+        run: node --check app.js && node --check sw.js && node --check desktop/main.cjs && node --check desktop/preload.cjs
       - name: Validate manifest
         run: node -e "const fs=require('fs'); const m=JSON.parse(fs.readFileSync('manifest.webmanifest')); if(!m.name || !m.start_url || !m.icons?.length) process.exit(1)"
       - name: Validate required files and references
@@ -24,6 +24,8 @@ jobs:
           test -s index.html
           test -s app.js
           test -s sw.js
+          test -s desktop/main.cjs
+          test -s desktop/preload.cjs
           test -s icon.svg
           grep -q 'manifest.webmanifest' index.html
           grep -q 'app.js' index.html
