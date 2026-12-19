@@ -191,3 +191,60 @@
  const profileSelect=document.querySelector('#profile select[aria-label="Активный профиль"]');
  profileSelect?.addEventListener('change',render);
 })();
+
+
+/* Verified user-supplied downloads. HTTPS + SHA-256 are required; no bundled client URLs. */
+(()=> {
+ const section=document.getElementById('downloads');
+ if(!section)return;
+ const panel=document.createElement('div');
+ panel.className='card';panel.style.marginTop='14px';
+ const heading=document.createElement('h3');heading.textContent='Загрузить файл по проверенной ссылке';
+ const explanation=document.createElement('p');
+ explanation.textContent='Укажи официальную HTTPS-ссылку и ожидаемый SHA-256. Файл сохранится только после совпадения контрольной суммы. Сервер должен разрешать CORS.';
+ const form=document.createElement('form');form.className='list';
+ const field=(labelText,placeholder,type='text')=>{
+  const wrap=document.createElement('label');wrap.className='muted';wrap.textContent=labelText;
+  const input=document.createElement('input');input.className='search';input.placeholder=placeholder;input.type=type;input.required=true;
+  wrap.append(input);form.append(wrap);return input;
+ };
+ const url=field('HTTPS-ссылка','https://example.org/file.zip','url');
+ const filename=field('Имя сохраняемого файла','client.zip');
+ const hash=field('SHA-256 (64 символа)','64-значная hex-сумма');
+ const submit=document.createElement('button');submit.className='btn primary';submit.type='submit';submit.textContent='Проверить и скачать';
+ const status=document.createElement('p');status.className='notice';status.setAttribute('role','status');status.textContent='Ожидает ссылку и контрольную сумму.';
+ const progress=document.createElement('progress');progress.max=100;progress.value=0;progress.style.width='100%';progress.hidden=true;
+ form.append(submit);panel.append(heading,explanation,form,progress,status);section.append(panel);
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();
+  let parsed;
+  try{parsed=new URL(url.value)}catch{status.textContent='Некорректная ссылка.';return}
+  if(parsed.protocol!=='https:'){status.textContent='Разрешены только HTTPS-ссылки.';return}
+  const expected=hash.value.trim().toLowerCase();
+  if(!/^[a-f0-9]{64}$/.test(expected)){status.textContent='SHA-256 должен содержать ровно 64 шестнадцатеричных символа.';return}
+  const safeName=filename.value.trim().replace(/[\\/\\\\<>:"|?*]/g,'_');
+  if(!safeName){status.textContent='Укажи имя файла.';return}
+  submit.disabled=true;progress.hidden=false;progress.value=0;
+  status.textContent='Загружаю файл…';
+  try{
+   const response=await fetch(parsed.href,{mode:'cors',credentials:'omit',redirect:'error'});
+   if(!response.ok)throw new Error('HTTP '+response.status);
+   const total=Number(response.headers.get('content-length'))||0;
+   let blob;
+   if(response.body&&response.body.getReader){
+    const reader=response.body.getReader(),chunks=[];let loaded=0;
+    while(true){const part=await reader.read();if(part.done)break;chunks.push(part.value);loaded+=part.value.byteLength;if(total)progress.value=Math.min(99,loaded/total*100)}
+    blob=new Blob(chunks,{type:response.headers.get('content-type')||'application/octet-stream'});
+   }else{blob=await response.blob()}
+   status.textContent='Проверяю SHA-256…';
+   const digest=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+   const actual=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+   if(actual!==expected)throw new Error('Контрольная сумма не совпала. Файл не сохранён.');
+   const objectUrl=URL.createObjectURL(blob),link=document.createElement('a');
+   link.href=objectUrl;link.download=safeName;document.body.append(link);link.click();link.remove();
+   setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);
+   progress.value=100;status.textContent='SHA-256 совпал. Загрузка передана браузеру: '+safeName;
+  }catch(error){status.textContent='Не удалось скачать: '+(error?.message||'ошибка сети')+'. Возможны ограничения CORS или сервера.'}
+  finally{submit.disabled=false}
+ });
+})();
