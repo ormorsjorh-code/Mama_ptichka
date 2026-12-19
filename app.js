@@ -550,6 +550,26 @@
  });
 })();
 
+/* Electron-only native library preparation and classpath metadata. */
+(()=>{
+ const section=document.getElementById('versions');
+ if(!section||!window.flyLauncherDesktop?.prepareNativeLibraries)return;
+ const panel=document.createElement('div');panel.className='card';panel.style.marginTop='12px';
+ const title=document.createElement('h3');title.textContent='Нативные библиотеки и classpath';
+ const desc=document.createElement('p');desc.textContent='Загружает OS-совместимые native JAR из официальных Maven-репозиториев, проверяет SHA-1, безопасно распаковывает архивы и сохраняет classpath.json. Это подготовка файлов, не запуск игры.';
+ const button=document.createElement('button');button.className='btn primary';button.textContent='Подготовить библиотеки';
+ const status=document.createElement('p');status.className='notice';status.setAttribute('role','status');status.textContent='Доступно только в Desktop-сборке.';
+ panel.append(title,desc,button,status);section.append(panel);
+ button.addEventListener('click',async()=>{
+  button.disabled=true;status.textContent='Загружаю и распаковываю native-библиотеки…';
+  try{
+   const r=await window.flyLauncherDesktop.prepareNativeLibraries();
+   status.textContent='Minecraft '+r.id+' · скачано '+r.downloaded+', повторно использовано '+r.reused+' · native архивов '+r.nativeArchives+', распаковано '+r.extracted+' · classpath entries '+r.classpathEntries+'. Сохранён classpath.json.';
+  }catch(e){status.textContent='Не удалось подготовить библиотеки: '+(e?.message||'ошибка')}
+  finally{button.disabled=false}
+ });
+})();
+
 /* Electron-only Mojang Java runtime installer, with per-file integrity checks. */
 (()=>{
  const section=document.getElementById('versions');
