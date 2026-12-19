@@ -11,6 +11,8 @@ const META_HOST = 'piston-meta.mojang.com';
 const CLIENT_HOSTS = new Set(['piston-data.mojang.com', 'launcher.mojang.com']);
 const LIBRARY_HOSTS = new Set(['libraries.minecraft.net', 'repo.maven.apache.org', 'repo1.maven.org']);
 const ASSET_HOST = 'resources.download.minecraft.net';
+const RUNTIME_INDEX_URL = 'https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json';
+const RUNTIME_HOSTS = new Set(['piston-data.mojang.com']);
 
 async function fetchJson(url, expectedSha1) {
   const parsed = new URL(url);
@@ -191,6 +193,58 @@ function registerMetadataIpc() {
       if (changed) librariesDownloaded++; else librariesReused++;
     }
     return { id, assetCount: objects.length, assetsDownloaded, assetsReused, librariesDownloaded, librariesReused, nativeLibrariesSkipped: (versionData.libraries || []).filter(x => x.natives && ruleAllows(x.rules)).length };
+  });
+
+
+  ipcMain.handle('minecraft:install-java-runtime', async () => {
+    const manifest = await fetchJson(MANIFEST_URL);
+    const id = manifest?.latest?.release;
+    const entry = manifest?.versions?.find(v => v.id === id && v.type === 'release');
+    if (!entry) throw new Error('Не найдена стабильная версия Minecraft.');
+    const versionData = await fetchJson(entry.url, entry.sha1);
+    const component = versionData.javaVersion?.component;
+    const major = versionData.javaVersion?.majorVersion;
+    if (typeof component !== 'string' || !/^[a-z0-9-]{1,80}$/.test(component)) throw new Error('Версия игры не указала корректный Java Runtime component.');
+    const osKey = process.platform === 'win32'
+      ? (process.arch === 'arm64' ? 'windows-arm64' : 'windows-x64')
+      : process.platform === 'darwin'
+        ? (process.arch === 'arm64' ? 'mac-os-arm64' : 'mac-os')
+        : (process.arch === 'arm64' ? 'linux-arm64' : 'linux');
+    const index = await fetchJson(RUNTIME_INDEX_URL);
+    const builds = index?.[osKey]?.[component];
+    if (!Array.isArray(builds) || !builds.length) throw new Error('Для этой ОС нет опубликованной сборки Java Runtime: ' + osKey + ' / ' + component);
+    const build = builds[0];
+    if (!build.manifest?.url || !/^[a-f0-9]{40}$/i.test(build.manifest.sha1 || '')) throw new Error('Некорректный манифест Java Runtime.');
+    const runtimeManifest = await fetchJson(build.manifest.url, build.manifest.sha1);
+    const root = path.join(app.getPath('userData'), 'minecraft', 'runtime', component, osKey);
+    const files = Object.entries(runtimeManifest.files || {});
+    if (!files.length || files.length > 5000) throw new Error('Неожиданное число файлов Java Runtime.');
+    let downloaded = 0, reused = 0, skippedLinks = 0;
+    for (const [relative, item] of files) {
+      if (typeof relative !== 'string' || relative.startsWith('/') || relative.split(/[\\/]/).includes('..')) throw new Error('Небезопасный путь в runtime manifest.');
+      const target = path.join(root, relative);
+      if (item.type === 'directory') {
+        await fs.mkdir(target, { recursive: true });
+        continue;
+      }
+      if (item.type === 'link') {
+        skippedLinks++;
+        continue;
+      }
+      const raw = item.downloads?.raw;
+      if (item.type !== 'file' || !raw?.url) continue;
+      const changed = await downloadVerified(raw.url, target, raw.sha1, raw.size, RUNTIME_HOSTS);
+      if (changed) downloaded++; else reused++;
+      if (item.executable && process.platform !== 'win32') await fs.chmod(target, 0o755);
+    }
+    const javaPath = process.platform === 'win32'
+      ? path.join(root, 'bin', 'java.exe')
+      : process.platform === 'darwin'
+        ? path.join(root, 'jre.bundle', 'Contents', 'Home', 'bin', 'java')
+        : path.join(root, 'bin', 'java');
+    let javaExists = false;
+    try { javaExists = (await fs.stat(javaPath)).isFile(); } catch {}
+    return { gameVersion: id, component, majorVersion: major || null, osKey, downloaded, reused, skippedLinks, javaPath, javaExists, complete: javaExists && skippedLinks === 0 };
   });
 
   ipcMain.handle('minecraft:metadata-status', async () => {
