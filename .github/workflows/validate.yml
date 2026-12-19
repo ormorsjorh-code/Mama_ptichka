@@ -1,0 +1,30 @@
+name: Validate FlyLauncher
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate JavaScript
+        run: node --check app.js && node --check sw.js
+      - name: Validate manifest
+        run: node -e "const fs=require('fs'); const m=JSON.parse(fs.readFileSync('manifest.webmanifest')); if(!m.name || !m.start_url || !m.icons?.length) process.exit(1)"
+      - name: Validate required files and references
+        run: |
+          test -s index.html
+          test -s app.js
+          test -s sw.js
+          test -s icon.svg
+          grep -q 'manifest.webmanifest' index.html
+          grep -q 'app.js' index.html
+          grep -q 'sw.js' app.js
